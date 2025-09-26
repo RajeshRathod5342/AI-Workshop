@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IoT Practice Team — Device Monitoring Dashboard</title>
+  <!-- TailwindCSS via CDN (single-file app) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Tailwind configuration (optional, compact palette)
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: {
+              50: '#0b1220',
+              100: '#111827'
+            },
+            card: '#0f172a',
+            brand: {
+              500: '#22d3ee',
+              600: '#06b6d4',
+              700: '#0891b2'
+            },
+            ok: '#22c55e',
+            warn: '#f59e0b',
+            crit: '#ef4444'
+          },
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Minimal dark theme polish */
+    :root { color-scheme: dark; }
+    html, body { height: 100%; }
+    .scroll-slim::-webkit-scrollbar { width: 8px; height: 8px; }
+    .scroll-slim::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    .badge { @apply text-xs px-2 py-0.5 rounded-full font-medium; }
+    .btn { @apply inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 active:scale-[.99] transition; }
+    .btn-ghost { @apply inline-flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-700/60; }
+    .btn-brand { @apply inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-slate-900 font-semibold; }
+    .card { @apply bg-card/80 backdrop-blur rounded-2xl p-4 shadow-lg ring-1 ring-white/5; }
+    .input { @apply bg-slate-800 ring-1 ring-white/10 rounded-xl px-3 py-2 outline-none focus:ring-brand-600/50; }
+    .select { @apply bg-slate-800 ring-1 ring-white/10 rounded-xl px-3 py-2 outline-none focus:ring-brand-600/50; }
+    .stat { @apply text-2xl font-semibold; }
+  </style>
+</head>
+<body class="bg-bg-50 text-slate-200">
+  <div class="max-w-7xl mx-auto p-4 md:p-6 lg:p-8">
+    <!-- Header -->
+    <header class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h1 class="text-2xl md:text-3xl font-bold tracking-tight">IoT Device Monitoring Dashboard</h1>
+        <p class="text-sm text-slate-400">Single-file demo • Tailwind + Vanilla JS • Auto-refresh • Alerts with <span class="font-semibold">Gemini AI (simulated)</span></p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="refreshNowBtn" class="btn" title="Manually refresh device data">↻ Refresh</button>
+        <label class="inline-flex items-center gap-2 bg-slate-800/60 px-3 py-2 rounded-xl ring-1 ring-white/10">
+          <span class="text-sm text-slate-400">Auto-refresh</span>
+          <select id="refreshInterval" class="bg-transparent outline-none">
+            <option value="0">Off</option>
+            <option value="5">Every 5s</option>
+            <option value="10" selected>Every 10s</option>
+            <option value="30">Every 30s</option>
+            <option value="60">Every 60s</option>
+          </select>
+        </label>
+        <span id="nextTick" class="text-xs text-slate-400 self-center">next in –</span>
+      </div>
+    </header>
+
+    <!-- Toolbar: Add Device -->
+    <section class="mt-6 card">
+      <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3 w-full">
+          <label class="flex flex-col gap-1">
+            <span class="text-xs text-slate-400">Device name</span>
+            <input id="deviceName" class="input" placeholder="e.g., Lab Temp 1" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-xs text-slate-400">Device type</span>
+            <select id="deviceType" class="select">
+              <option value="temperature">Temperature Sensor</option>
+              <option value="motion">Motion Detector</option>
+              <option value="light">Smart Light</option>
+              <option value="humidity">Humidity Sensor</option>
+              <option value="door">Door Sensor</option>
+              <option value="energy">Energy Meter</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-xs text-slate-400">Start status</span>
+            <select id="deviceStatus" class="select">
+              <option value="online" selected>Online</option>
+              <option value="offline">Offline</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-xs text-slate-400">How many?</span>
+            <input id="deviceCount" type="number" min="1" max="20" value="1" class="input" />
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <button id="addDeviceBtn" class="btn-brand">＋ Add demo devices</button>
+          <button id="clearDevicesBtn" class="btn-ghost" title="Remove all devices">🗑 Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary Stats -->
+    <section class="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card">
+        <div class="text-slate-400 text-xs">Devices</div>
+        <div class="stat" id="statDevices">0</div>
+      </div>
+      <div class="card">
+        <div class="text-slate-400 text-xs">Online</div>
+        <div class="stat text-ok" id="statOnline">0</div>
+      </div>
+      <div class="card">
+        <div class="text-slate-400 text-xs">Offline</div>
+        <div class="stat text-warn" id="statOffline">0</div>
+      </div>
+      <div class="card">
+        <div class="text-slate-400 text-xs">Alerts</div>
+        <div class="stat text-crit" id="statAlerts">0</div>
+      </div>
+    </section>
+
+    <!-- Main layout -->
+    <section class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Devices grid -->
+      <div class="lg:col-span-2 card">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold">Devices</h2>
+          <div class="text-xs text-slate-400" id="deviceUpdatedAt">—</div>
+        </div>
+        <div id="deviceGrid" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- Alerts panel -->
+      <aside class="card max-h-[70vh] overflow-auto scroll-slim">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold">Alerts</h2>
+          <div class="flex items-center gap-2">
+            <select id="alertFilter" class="select text-xs">
+              <option value="all" selected>All severities</option>
+              <option value="info">Info</option>
+              <option value="warn">Warning</option>
+              <option value="crit">Critical</option>
+            </select>
+            <button id="clearAlertsBtn" class="btn-ghost text-xs">Clear</button>
+          </div>
+        </div>
+        <ul id="alertsList" class="space-y-2"></ul>
+      </aside>
+    </section>
+
+    <footer class="mt-10 text-center text-xs text-slate-500">
+      <p>Demo only — The “Gemini AI” module below is a simulated heuristic engine for automatic alerting. No external AI calls are made.</p>
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * Single-file IoT Dashboard Demo (Vanilla JS + Tailwind Play CDN)
+     * - Device simulation and periodic updates
+     * - Card grid with controls (power toggle, reboot)
+     * - Alerts panel with simulated "Gemini AI" heuristics
+     * - Auto-refresh selection + countdown
+     * - Add demo devices randomly for multiple types
+     */
+
+    // --- Data stores ---
+    const devices = []; // {id, name, type, status, battery, lastSeen, metrics, history}
+    const alerts = [];  // {id, ts, severity, text, deviceId}
+
+    // Utility: random helpers
+    const rand = (min, max) => Math.random() * (max - min) + min;
+    const randint = (min, max) => Math.floor(rand(min, max+1));
+    const nowISO = () => new Date().toISOString();
+    const fmtTime = (ts) => new Date(ts).toLocaleString();
+
+    // UI refs
+    const refs = {
+      grid: document.getElementById('deviceGrid'),
+      deviceUpdatedAt: document.getElementById('deviceUpdatedAt'),
+      statDevices: document.getElementById('statDevices'),
+      statOnline: document.getElementById('statOnline'),
+      statOffline: document.getElementById('statOffline'),
+      statAlerts: document.getElementById('statAlerts'),
+      alertsList: document.getElementById('alertsList'),
+      alertFilter: document.getElementById('alertFilter'),
+      refreshNowBtn: document.getElementById('refreshNowBtn'),
+      refreshInterval: document.getElementById('refreshInterval'),
+      nextTick: document.getElementById('nextTick'),
+      addDeviceBtn: document.getElementById('addDeviceBtn'),
+      clearDevicesBtn: document.getElementById('clearDevicesBtn'),
+      deviceName: document.getElementById('deviceName'),
+      deviceType: document.getElementById('deviceType'),
+      deviceStatus: document.getElementById('deviceStatus'),
+      deviceCount: document.getElementById('deviceCount'),
+      clearAlertsBtn: document.getElementById('clearAlertsBtn'),
+    };
+
+    // --- Device factory & simulation ---
+    let autoId = 1;
+    function newDevice({name, type, status}) {
+      const id = 'dev-' + (autoId++).toString().padStart(4, '0');
+      const battery = randint(30, 100); // start reasonably charged
+      const metrics = seedMetrics(type);
+      return {
+        id, name, type, status,
+        battery,
+        lastSeen: nowISO(),
+        metrics,
+        history: [{ ts: Date.now(), metrics: { ...metrics }, status, battery }],
+        toggles: 0,
+        reboots: 0,
+      };
+    }
+
+    function seedMetrics(type) {
+      switch(type) {
+        case 'temperature':
+          return { temperatureC: +rand(18, 32).toFixed(1) };
+        case 'humidity':
+          return { humidityPct: +rand(30, 70).toFixed(1), temperatureC: +rand(18, 30).toFixed(1) };
+        case 'motion':
+          return { motionEvents: randint(0, 3), lastMotionTs: nowISO() };
+        case 'light':
+          return { isOn: Math.random() > 0.5, brightness: randint(20, 100), watts: +rand(4, 14).toFixed(1) };
+        case 'door':
+          return { open: Math.random() > 0.8, openCount: randint(0, 5) };
+        case 'energy':
+          return { voltage: +rand(215, 245).toFixed(1), currentA: +rand(0.1, 5).toFixed(2), kwh: +rand(10, 500).toFixed(2) };
+        default:
+          return { raw: Math.random() };
+      }
+    }
+
+    function updateMetrics(device) {
+      // Simulate battery drain only when online
+      if (device.status === 'online') {
+        device.battery = Math.max(0, device.battery - +rand(0.05, 0.6).toFixed(2));
+      }
+
+      switch(device.type) {
+        case 'temperature': {
+          const drift = rand(-0.8, 1.2);
+          device.metrics.temperatureC = +(device.metrics.temperatureC + drift).toFixed(1);
+          break;
+        }
+        case 'humidity': {
+          const dH = rand(-1.5, 1.5);
+          const dT = rand(-0.7, 1.0);
+          device.metrics.humidityPct = Math.min(100, Math.max(0, +(device.metrics.humidityPct + dH).toFixed(1)));
+          device.metrics.temperatureC = +(device.metrics.temperatureC + dT).toFixed(1);
+          break;
+        }
+        case 'motion': {
+          const burst = Math.random() < 0.2 ? randint(2, 10) : randint(0, 1);
+          device.metrics.motionEvents += burst;
+          if (burst > 0) device.metrics.lastMotionTs = nowISO();
+          break;
+        }
+        case 'light': {
+          // small brightness wobble if on
+          if (device.metrics.isOn) {
+            device.metrics.brightness = Math.min(100, Math.max(0, device.metrics.brightness + randint(-3, 3)));
+            device.metrics.watts = +(Math.max(0, device.metrics.brightness / 10 + rand(-0.5, 1.8))).toFixed(1);
+          } else {
+            device.metrics.watts = 0;
+          }
+          break;
+        }
+        case 'door': {
+          // occasional open/close
+          if (Math.random() < 0.05) {
+            device.metrics.open = !device.metrics.open;
+            if (device.metrics.open) device.metrics.openCount++;
+          }
+          break;
+        }
+        case 'energy': {
+          device.metrics.voltage = +rand(214, 246).toFixed(1);
+          device.metrics.currentA = +rand(0.0, 6.5).toFixed(2);
+          device.metrics.kwh = +(device.metrics.kwh + rand(0.01, 0.7)).toFixed(2);
+          break;
+        }
+      }
+
+      device.lastSeen = nowISO();
+      device.history.push({ ts: Date.now(), metrics: { ...device.metrics }, status: device.status, battery: device.battery });
+      if (device.history.length > 120) device.history.shift(); // keep memory bounded
+    }
+
+    // --- Simulated Gemini AI Heuristics ---
+    // Returns a list of {severity, text}
+    function geminiHeuristics(device) {
+      const out = [];
+      const H = device.history;
+      const latest = H[H.length - 1];
+      const prior = H[H.length - 6] || H[0]; // ~ last minute if 10s refresh
+      const minutesSeen = (Date.now() - H[H.length - 1].ts) / 60000;
+
+      // Common rules
+      if (device.status === 'offline') {
+        out.push({ severity: 'crit', text: `Device '${device.name}' is offline; likely network/power loss.` });
+      }
+      if (device.battery < 10) {
+        out.push({ severity: 'crit', text: `Battery critically low (${device.battery.toFixed(0)}%). Recommended immediate service.` });
+      } else if (device.battery < 20) {
+        out.push({ severity: 'warn', text: `Battery low (${device.battery.toFixed(0)}%). Schedule replacement.` });
+      }
+      if (minutesSeen > 2) {
+        out.push({ severity: 'warn', text: `No heartbeat in ${minutesSeen.toFixed(1)} min; telemetry stale.` });
+      }
+
+      // Type-specific rules
+      if (device.type === 'temperature') {
+        const cur = latest.metrics.temperatureC;
+        const prev = prior.metrics.temperatureC;
+        const rise = cur - prev;
+        if (cur >= 80) out.push({ severity: 'crit', text: `High temperature ${cur.toFixed(1)}°C; possible HVAC failure or hotspot.` });
+        if (rise >= 10) out.push({ severity: 'warn', text: `Rapid temperature rise +${rise.toFixed(1)}°C; check environment.` });
+        if (cur <= -20) out.push({ severity: 'warn', text: `Abnormally low temperature ${cur.toFixed(1)}°C; sensor drift or cold storage leak.` });
+      }
+
+      if (device.type === 'humidity') {
+        const curH = latest.metrics.humidityPct;
+        if (curH >= 90) out.push({ severity: 'crit', text: `Humidity ${curH.toFixed(1)}%; risk of condensation/equipment damage.` });
+        if (curH <= 15) out.push({ severity: 'warn', text: `Humidity very low ${curH.toFixed(1)}%; static discharge risk.` });
+      }
+
+      if (device.type === 'motion') {
+        const cur = latest.metrics.motionEvents;
+        const prev = prior.metrics.motionEvents;
+        const delta = cur - prev;
+        if (delta >= 12) out.push({ severity: 'crit', text: `Motion burst (${delta} events) within short window; potential intrusion or sensor noise.` });
+        else if (delta >= 6) out.push({ severity: 'warn', text: `Elevated motion (${delta} events); investigate area.` });
+      }
+
+      if (device.type === 'light') {
+        if (device.metrics.isOn && device.status === 'offline') {
+          out.push({ severity: 'warn', text: `Smart light commanded ON but device offline; state desync suspected.` });
+        }
+        if (device.reboots >= 3) out.push({ severity: 'warn', text: `Light rebooted ${device.reboots}× recently; firmware instability suspected.` });
+      }
+
+      if (device.type === 'door') {
+        if (device.metrics.open && device.status === 'offline') {
+          out.push({ severity: 'crit', text: `Door shows OPEN while device offline; verify physical state.` });
+        }
+        if (device.metrics.openCount >= 20) out.push({ severity: 'warn', text: `High open frequency (${device.metrics.openCount}); check access policy.` });
+      }
+
+      if (device.type === 'energy') {
+        const v = latest.metrics.voltage, a = latest.metrics.currentA;
+        if (v < 200 || v > 250) out.push({ severity: 'crit', text: `Voltage out of range (${v}V); power quality issue.` });
+        if (a > 6) out.push({ severity: 'warn', text: `High current draw (${a}A); possible overload.` });
+      }
+
+      // Include rationale prefix for clarity
+      return out.map(x => ({ ...x, text: `Gemini AI: ${x.text}` }));
+    }
+
+    // --- Alerts store helpers ---
+    function addAlert(severity, text, deviceId) {
+      const a = { id: crypto.randomUUID(), ts: Date.now(), severity, text, deviceId };
+      alerts.unshift(a);
+      // Trim alert log
+      if (alerts.length > 300) alerts.pop();
+    }
+
+    function runHeuristicsAll() {
+      devices.forEach(d => {
+        const generated = geminiHeuristics(d);
+        generated.forEach(g => addAlert(g.severity, `${g.text} [device=${d.name}]`, d.id));
+      });
+    }
+
+    // --- Rendering ---
+    function renderStats() {
+      refs.statDevices.textContent = devices.length;
+      const online = devices.filter(d => d.status === 'online').length;
+      refs.statOnline.textContent = online;
+      refs.statOffline.textContent = devices.length - online;
+      refs.statAlerts.textContent = alerts.length;
+    }
+
+    function deviceBadge(type) {
+      const map = {
+        temperature: { label: 'Temperature', cls: 'bg-sky-900/40 text-sky-300 ring-1 ring-sky-700/40' },
+        humidity:    { label: 'Humidity', cls: 'bg-teal-900/40 text-teal-300 ring-1 ring-teal-700/40' },
+        motion:      { label: 'Motion', cls: 'bg-emerald-900/40 text-emerald-300 ring-1 ring-emerald-700/40' },
+        light:       { label: 'Smart Light', cls: 'bg-amber-900/40 text-amber-200 ring-1 ring-amber-700/40' },
+        door:        { label: 'Door', cls: 'bg-indigo-900/40 text-indigo-200 ring-1 ring-indigo-700/40' },
+        energy:      { label: 'Energy', cls: 'bg-fuchsia-900/40 text-fuchsia-200 ring-1 ring-fuchsia-700/40' },
+      };
+      const x = map[type] || { label: type, cls: 'bg-slate-700 text-slate-200' };
+      return `<span class="badge ${x.cls}">${x.label}</span>`;
+    }
+
+    function renderDevices() {
+      refs.grid.innerHTML = devices.map(d => {
+        const statusCls = d.status === 'online' ? 'text-ok' : 'text-crit';
+        const batteryColor = d.battery < 10 ? 'text-crit' : d.battery < 25 ? 'text-warn' : 'text-slate-300';
+        const metricsHTML = metricRows(d);
+        return `
+          <div class="card flex flex-col gap-3">
+            <div class="flex items-start justify-between">
+              <div>
+                <div class="font-semibold">${d.name}</div>
+                <div class="mt-1 flex items-center gap-2">${deviceBadge(d.type)}<span class="badge bg-slate-700/60 ring-1 ring-white/10 ${statusCls}">${d.status}</span></div>
+              </div>
+              <div class="text-right text-xs text-slate-400">
+                <div>Battery: <span class="${batteryColor}">${d.battery.toFixed(0)}%</span></div>
+                <div>Seen: ${fmtTime(d.lastSeen)}</div>
+              </div>
+            </div>
+            <div class="mt-1">
+              ${metricsHTML}
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div class="flex items-center gap-2">
+                <button class="btn" onclick="togglePower('${d.id}')">${d.status === 'online' ? '⏻ Power Off' : '⏻ Power On'}</button>
+                <button class="btn" onclick="rebootDevice('${d.id}')">↺ Reboot</button>
+              </div>
+              <div class="text-xs text-slate-500">Toggles ${d.toggles} • Reboots ${d.reboots}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      refs.deviceUpdatedAt.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    }
+
+    function metricRows(d) {
+      const row = (k, v) => `<div class="flex items-center justify-between text-sm"><span class="text-slate-400">${k}</span><span class="font-mono">${v}</span></div>`;
+      const m = d.metrics;
+      switch(d.type) {
+        case 'temperature':
+          return row('Temperature', `${m.temperatureC.toFixed(1)} °C`);
+        case 'humidity':
+          return [row('Temperature', `${m.temperatureC.toFixed(1)} °C`), row('Humidity', `${m.humidityPct.toFixed(1)} %`)].join('');
+        case 'motion':
+          return [row('Motion events', m.motionEvents), row('Last motion', fmtTime(m.lastMotionTs))].join('');
+        case 'light':
+          return [row('On', m.isOn ? 'Yes' : 'No'), row('Brightness', `${m.brightness}%`), row('Power', `${m.watts} W`)].join('');
+        case 'door':
+          return [row('State', m.open ? 'OPEN' : 'Closed'), row('Open count', m.openCount)].join('');
+        case 'energy':
+          return [row('Voltage', `${m.voltage} V`), row('Current', `${m.currentA} A`), row('Energy', `${m.kwh} kWh`)].join('');
+        default:
+          return row('Metric', JSON.stringify(m));
+      }
+    }
+
+    function renderAlerts() {
+      const filter = refs.alertFilter.value;
+      const list = alerts.filter(a => filter === 'all' ? true : a.severity === filter);
+      refs.alertsList.innerHTML = list.map(a => {
+        const color = a.severity === 'crit' ? 'bg-crit/20 text-crit ring-1 ring-crit/40' : a.severity === 'warn' ? 'bg-warn/20 text-warn ring-1 ring-warn/40' : 'bg-slate-700/60 text-slate-200 ring-1 ring-white/10';
+        return `
+          <li class="p-3 rounded-xl ${color}">
+            <div class="text-xs text-slate-400">${new Date(a.ts).toLocaleString()}</div>
+            <div class="mt-1 font-medium">${a.text}</div>
+          </li>
+        `;
+      }).join('');
+      renderStats();
+    }
+
+    // --- Controls ---
+    function togglePower(id) {
+      const d = devices.find(x => x.id === id);
+      if (!d) return;
+      d.status = d.status === 'online' ? 'offline' : 'online';
+      d.toggles++;
+      addAlert('info', `Manual power toggle → ${d.status} [device=${d.name}]`, d.id);
+      renderDevices();
+      renderAlerts();
+    }
+
+    function rebootDevice(id) {
+      const d = devices.find(x => x.id === id);
+      if (!d) return;
+      d.reboots++;
+      addAlert('info', `Reboot initiated [device=${d.name}]`, d.id);
+      // brief offline blip simulation
+      const prev = d.status;
+      d.status = 'offline';
+      setTimeout(() => { d.status = prev; renderDevices(); }, 1200);
+      renderDevices();
+      renderAlerts();
+    }
+
+    // --- Auto-refresh management ---
+    let timer = null;
+    let countdown = 0;
+
+    function setAutoRefresh(seconds) {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (!seconds || seconds <= 0) {
+        refs.nextTick.textContent = 'auto-refresh off';
+        return;
+      }
+      countdown = seconds;
+      refs.nextTick.textContent = `next in ${countdown}s`;
+      timer = setInterval(() => {
+        countdown--;
+        if (countdown <= 0) {
+          refreshAll();
+          countdown = seconds;
+        }
+        refs.nextTick.textContent = `next in ${countdown}s`;
+      }, 1000);
+    }
+
+    function refreshAll() {
+      // update each device
+      devices.forEach(d => {
+        if (d.status === 'online') updateMetrics(d);
+        else {
+          // offline: slow battery drain
+          d.battery = Math.max(0, d.battery - +rand(0.0, 0.1).toFixed(2));
+          d.history.push({ ts: Date.now(), metrics: { ...d.metrics }, status: d.status, battery: d.battery });
+        }
+      });
+      // run heuristics and update UI
+      runHeuristicsAll();
+      renderDevices();
+      renderAlerts();
+    }
+
+    // --- Add/Clear devices ---
+    function addDemoDevices() {
+      const count = Math.min(20, Math.max(1, parseInt(refs.deviceCount.value || '1', 10)));
+      for (let i = 0; i < count; i++) {
+        const type = refs.deviceType.value;
+        const name = (refs.deviceName.value || defaultNameFor(type));
+        const status = refs.deviceStatus.value;
+        const d = newDevice({ name: i === 0 ? name : `${name} ${i+1}`, type, status });
+        devices.push(d);
+        // Initial heuristics
+        runHeuristicsAll();
+      }
+      renderDevices();
+      renderAlerts();
+      renderStats();
+    }
+
+    function defaultNameFor(type) {
+      const base = {
+        temperature: 'Temp Sensor',
+        humidity: 'Humidity Sensor',
+        motion: 'Motion Detector',
+        light: 'Smart Light',
+        door: 'Door Sensor',
+        energy: 'Energy Meter',
+      }[type] || 'Device';
+      return `${base}`;
+    }
+
+    function clearDevices() {
+      devices.splice(0, devices.length);
+      addAlert('info', 'All devices cleared', null);
+      renderDevices();
+      renderAlerts();
+      renderStats();
+    }
+
+    // --- Event wiring ---
+    refs.addDeviceBtn.addEventListener('click', addDemoDevices);
+    refs.clearDevicesBtn.addEventListener('click', clearDevices);
+    refs.refreshNowBtn.addEventListener('click', () => {
+      refreshAll();
+      // reset countdown if active
+      const sec = parseInt(refs.refreshInterval.value, 10);
+      if (sec > 0) { countdown = sec; refs.nextTick.textContent = `next in ${countdown}s`; }
+    });
+    refs.refreshInterval.addEventListener('change', (e) => {
+      const sec = parseInt(e.target.value, 10);
+      setAutoRefresh(sec);
+    });
+    refs.alertFilter.addEventListener('change', renderAlerts);
+    refs.clearAlertsBtn.addEventListener('click', () => {
+      alerts.splice(0, alerts.length);
+      renderAlerts();
+    });
+
+    // --- Seed some devices for demo ---
+    function seedInitial() {
+      const seed = [
+        newDevice({ name: 'Lab Temp 1', type: 'temperature', status: 'online' }),
+        newDevice({ name: 'Lobby Motion A', type: 'motion', status: 'online' }),
+        newDevice({ name: 'Warehouse Light 3', type: 'light', status: 'online' }),
+        newDevice({ name: 'Cold Room Humidity', type: 'humidity', status: 'online' }),
+        newDevice({ name: 'North Door', type: 'door', status: 'online' }),
+        newDevice({ name: 'Panel EM-12', type: 'energy', status: 'online' }),
+      ];
+      devices.push(...seed);
+      renderDevices();
+      renderStats();
+      runHeuristicsAll();
+      renderAlerts();
+      setAutoRefresh(parseInt(refs.refreshInterval.value, 10));
+    }
+
+    // Initialize
+    seedInitial();
+
+    // Expose some functions for inline handlers
+    window.togglePower = togglePower;
+    window.rebootDevice = rebootDevice;
+  </script>
+</body>
+</html>
